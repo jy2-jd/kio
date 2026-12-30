@@ -274,6 +274,21 @@ export class KiometDurableObject {
     }
 
     if (msg.type === 'cmd' && msg.cmd) {
+      // Gameplay is authoritative in the elected browser host. When a peer's
+      // WebRTC data channel is unavailable, forward its command through this
+      // Durable Object relay instead of applying it to the stale checkpoint copy.
+      const hostId = this.getOnlinePeerIds()[0];
+      if (hostId !== undefined && accountId !== hostId) {
+        for (const peer of this.ctx.getWebSockets()) {
+          const patt = peer.deserializeAttachment() as { accountId?: number } | null;
+          if (patt?.accountId === hostId) {
+            peer.send(JSON.stringify({ type: 'relay_cmd', fromId: accountId, cmd: msg.cmd }));
+          }
+        }
+        return;
+      }
+
+      // Keep host-originated/legacy commands supported.
       this.world.handleCommand(accountId, msg.cmd);
       this.persist(false);
       for (const peer of this.ctx.getWebSockets()) {
