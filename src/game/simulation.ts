@@ -35,6 +35,7 @@ import {
   getTowerRangedDistance,
   getTowerRegion,
   hasPrerequisites,
+  upgradeShieldUnitsRequired,
   isUnitMobile,
   progressRequired,
   speedToProgressPerTick,
@@ -1078,11 +1079,12 @@ export class KiometWorld {
 
     const spec = TOWER_SPECS[targetType];
     const shields = tower.units.Shield ?? 0;
-    if (shields < spec.upgradeCostShield) return false;
+    const shieldUnitsRequired = upgradeShieldUnitsRequired(spec.upgradeCostShield);
+    if (shields < shieldUnitsRequired) return false;
     if (!hasPrerequisites(targetType, p.towerCounts)) return false;
 
-    // Deduct shield cost & upgrade
-    tower.units.Shield = shields - spec.upgradeCostShield;
+    // Upgrade costs are resource points; deduct the equivalent number of Shield units.
+    tower.units.Shield = shields - shieldUnitsRequired;
     if (tower.units.Shield <= 0) delete tower.units.Shield;
     tower.type = targetType;
     tower.genCounters = {};
