@@ -396,7 +396,7 @@ export const App: React.FC = () => {
   // Send snapshots over WebSocket to peers that do not have a direct WebRTC channel.
   // broadcastSnapshot handles direct peers and returns only peers needing relay.
   const broadcastSnapshots = useCallback((hw: KiometWorld, mesh: P2PMesh) => {
-    const relayPeerIds = broadcastSnapshots(hw, mesh);
+    const relayPeerIds = mesh.broadcastSnapshot((peerId) => hw.getSnapshot(peerId));
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     for (const peerId of relayPeerIds) {
