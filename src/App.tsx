@@ -406,24 +406,7 @@ export const App: React.FC = () => {
 
   const send = useCallback(
     (cmd: ClientCommand) => {
-      const mesh = meshRef.current;
-      const hw = hostWorldRef.current;
-      const myId = accountIdRef.current;
-
-      if (mesh?.isHost() && hw && myId !== null) {
-        hw.handleCommand(myId, cmd);
-        applySnapshot(hw.getSnapshot(myId));
-        broadcastSnapshots(hw, mesh);
-        if (cmd.type === 'spawn' || cmd.type === 'upgrade' || cmd.type === 'chat') {
-          sendCheckpoint(true);
-        }
-        return;
-      }
-
-      if (mesh?.sendCommandToHost(cmd)) {
-        return;
-      }
-
+      // Use the server as the single authoritative simulation host.
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'cmd', cmd }));
@@ -547,25 +530,10 @@ export const App: React.FC = () => {
               socialRef.current = msg.social;
             }
 
-            const isHost = peers[0] === account.id;
-            if (isHost && msg.serializedWorld) {
-              const hw = new KiometWorld();
-              hw.getRelation = (a, b) => computeRelationBetween(socialRef.current, a, b);
-              hw.onImportantChange = () => sendCheckpoint(false);
-              hw.hydrate(msg.serializedWorld);
-              hostWorldRef.current = hw;
-              if (msg.social) syncHostAccounts(msg.social, peers);
-              mesh.syncOnlinePeers(peers);
-              startHostLoop();
-              applySnapshot(hw.getSnapshot(account.id));
-              sendCheckpoint(true);
-              notifyP2PStatus(ws, 'p2p-host');
-            } else {
-              hostWorldRef.current = null;
-              stopHostLoop();
-              mesh.syncOnlinePeers(peers);
-              if (msg.snapshot) applySnapshot(msg.snapshot);
-            }
+            // Server-authoritative mode: all clients consume server snapshots.
+            hostWorldRef.current = null;
+            stopHostLoop();
+            if (msg.snapshot) applySnapshot(msg.snapshot);
           } else if (msg.type === 'social') {
             if (msg.social) {
               handleSocialDiff(msg.social);
@@ -579,12 +547,8 @@ export const App: React.FC = () => {
             }
             if (msg.onlinePeers) {
               onlinePeersRef.current = msg.onlinePeers;
-              if (msg.social) syncHostAccounts(msg.social, msg.onlinePeers);
-              mesh.syncOnlinePeers(msg.onlinePeers);
-              if (!mesh.isHost()) {
-                hostWorldRef.current = null;
-                stopHostLoop();
-              }
+              hostWorldRef.current = null;
+              stopHostLoop();
             }
           } else if (msg.type === 'force_sync' && msg.serializedWorld) {
             const hw = hostWorldRef.current;
@@ -596,19 +560,11 @@ export const App: React.FC = () => {
               broadcastSnapshots(hw, mesh);
             }
           } else if (msg.type === 'world' && msg.snapshot) {
-            if (p2pModeRef.current === 'relay' || (!mesh.isHost() && !mesh.hasDirectToHost())) {
-              applySnapshot(msg.snapshot);
-            }
+            applySnapshot(msg.snapshot);
           } else if (msg.type === 'rtc_signal' && msg.signal) {
-            void mesh.handleSignal(msg.signal);
+            // P2P is disabled in server-authoritative mode.
           } else if (msg.type === 'relay_cmd' && msg.fromId !== undefined && msg.cmd) {
-            const hw = hostWorldRef.current;
-            if (hw && mesh.isHost()) {
-              hw.handleCommand(msg.fromId, msg.cmd);
-              applySnapshot(hw.getSnapshot(account.id));
-              broadcastSnapshots(hw, mesh);
-              sendCheckpoint(false);
-            }
+            // Legacy P2P relay packet; ignored by current clients.
           } else if (msg.type === 'error' && msg.error) {
             pushNotice('error', '요청 실패', msg.error);
           }
