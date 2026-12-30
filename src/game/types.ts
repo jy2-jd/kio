@@ -497,6 +497,14 @@ export const TOWER_SPECS: Record<TowerType, TowerSpec> = {
   },
 };
 
+// One Shield unit represents 5 upgrade-resource points.
+// Shield remains a single combat unit; only upgrade pricing uses this conversion.
+export const SHIELD_POINTS_PER_UNIT = 5;
+
+export function upgradeShieldUnitsRequired(points: number): number {
+  return Math.max(0, Math.ceil(points / SHIELD_POINTS_PER_UNIT));
+}
+
 export function towerUpgrades(towerType: TowerType): TowerType[] {
   return ALL_TOWER_TYPES.filter((t) => TOWER_SPECS[t].downgrade === towerType);
 }
