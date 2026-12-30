@@ -222,6 +222,11 @@ export class KiometDurableObject {
         })
       );
       this.broadcastSocial();
+      // The Durable Object is the single authoritative simulation host.
+      // Keep the world ticking while at least one player is connected.
+      if (this.getOnlinePeerIds().length === 1) {
+        await this.ctx.storage.setAlarm(Date.now() + 100);
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -274,30 +279,32 @@ export class KiometDurableObject {
     }
 
     if (msg.type === 'cmd' && msg.cmd) {
-      // Gameplay is authoritative in the elected browser host. When a peer's
-      // WebRTC data channel is unavailable, forward its command through this
-      // Durable Object relay instead of applying it to the stale checkpoint copy.
-      const hostId = this.getOnlinePeerIds()[0];
-      if (hostId !== undefined && accountId !== hostId) {
-        for (const peer of this.ctx.getWebSockets()) {
-          const patt = peer.deserializeAttachment() as { accountId?: number } | null;
-          if (patt?.accountId === hostId) {
-            peer.send(JSON.stringify({ type: 'relay_cmd', fromId: accountId, cmd: msg.cmd }));
-          }
-        }
-        return;
-      }
-
-      // Keep host-originated/legacy commands supported.
+      // All clients submit commands to this Durable Object. Do not forward
+      // commands to the first browser: the current client no longer runs a
+      // browser-host simulation and would silently discard relay_cmd packets.
       this.world.handleCommand(accountId, msg.cmd);
+      this.broadcastWorld();
       this.persist(false);
-      for (const peer of this.ctx.getWebSockets()) {
-        const patt = peer.deserializeAttachment() as { accountId?: number } | null;
-        if (patt?.accountId) {
-          peer.send(JSON.stringify({ type: 'world', snapshot: this.world.getSnapshot(patt.accountId) }));
-        }
+    }
+  }
+
+  private broadcastWorld(): void {
+    for (const peer of this.ctx.getWebSockets()) {
+      const patt = peer.deserializeAttachment() as { accountId?: number } | null;
+      if (patt?.accountId) {
+        peer.send(JSON.stringify({ type: 'world', snapshot: this.world.getSnapshot(patt.accountId) }));
       }
     }
+  }
+
+  // Durable Object alarm replaces a browser-host tick loop. This keeps
+  // movement paths, combat and production advancing for every connected player.
+  async alarm(): Promise<void> {
+    if (this.getOnlinePeerIds().length === 0) return;
+    this.world.step();
+    this.broadcastWorld();
+    this.persist(false);
+    await this.ctx.storage.setAlarm(Date.now() + 100);
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
