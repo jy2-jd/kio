@@ -427,6 +427,7 @@ export const App: React.FC = () => {
 
     let alive = true;
     let reconnectTimer: number | null = null;
+    let tickTimer: number | null = null;
     accountIdRef.current = account.id;
 
     const stopHostLoop = () => {
@@ -503,6 +504,14 @@ export const App: React.FC = () => {
 
       ws.onopen = () => {
         if (alive) setConnected(true);
+        // Cloudflare's Durable Object owns the simulation. Connected clients
+        // request ticks; the server throttles them to one authoritative tick.
+        if (tickTimer !== null) window.clearInterval(tickTimer);
+        tickTimer = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'tick' }));
+          }
+        }, TICK_MS);
       };
 
       ws.onmessage = (ev) => {
@@ -574,6 +583,10 @@ export const App: React.FC = () => {
       };
 
       ws.onclose = (ev) => {
+        if (tickTimer !== null) {
+          window.clearInterval(tickTimer);
+          tickTimer = null;
+        }
         stopHostLoop();
         mesh.destroy();
         if (!alive) return;
@@ -600,6 +613,7 @@ export const App: React.FC = () => {
       sendCheckpoint(true);
       stopHostLoop();
       if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+      if (tickTimer !== null) window.clearInterval(tickTimer);
       meshRef.current?.destroy();
       meshRef.current = null;
       wsRef.current?.close();
