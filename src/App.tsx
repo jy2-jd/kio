@@ -393,6 +393,17 @@ export const App: React.FC = () => {
     ws.send(JSON.stringify({ type: 'checkpoint', world: hw.serialize() }));
   }, []);
 
+  // Send snapshots over WebSocket to peers that do not have a direct WebRTC channel.
+  // broadcastSnapshot handles direct peers and returns only peers needing relay.
+  const broadcastSnapshots = useCallback((hw: KiometWorld, mesh: P2PMesh) => {
+    const relayPeerIds = broadcastSnapshots(hw, mesh);
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    for (const peerId of relayPeerIds) {
+      ws.send(JSON.stringify({ type: 'world', snapshot: hw.getSnapshot(peerId) }));
+    }
+  }, []);
+
   const send = useCallback(
     (cmd: ClientCommand) => {
       const mesh = meshRef.current;
@@ -402,7 +413,7 @@ export const App: React.FC = () => {
       if (mesh?.isHost() && hw && myId !== null) {
         hw.handleCommand(myId, cmd);
         applySnapshot(hw.getSnapshot(myId));
-        mesh.broadcastSnapshot((peerId) => hw.getSnapshot(peerId));
+        broadcastSnapshots(hw, mesh);
         if (cmd.type === 'spawn' || cmd.type === 'upgrade' || cmd.type === 'chat') {
           sendCheckpoint(true);
         }
@@ -418,7 +429,7 @@ export const App: React.FC = () => {
         ws.send(JSON.stringify({ type: 'cmd', cmd }));
       }
     },
-    [applySnapshot, sendCheckpoint]
+    [applySnapshot, broadcastSnapshots, sendCheckpoint]
   );
 
   const sendSocialAction = useCallback((action: SocialAction) => {
@@ -451,7 +462,7 @@ export const App: React.FC = () => {
         if (!hw || !mesh || !mesh.isHost() || myId === null) return;
         hw.step();
         applySnapshot(hw.getSnapshot(myId));
-        mesh.broadcastSnapshot((peerId) => hw.getSnapshot(peerId));
+        broadcastSnapshots(hw, mesh);
         sendCheckpoint(false);
       }, TICK_MS);
     };
@@ -490,7 +501,7 @@ export const App: React.FC = () => {
           if (!hw || !mesh.isHost()) return;
           hw.handleCommand(fromId, cmd);
           applySnapshot(hw.getSnapshot(account.id));
-          mesh.broadcastSnapshot((peerId) => hw.getSnapshot(peerId));
+          broadcastSnapshots(hw, mesh);
           if (cmd.type === 'spawn' || cmd.type === 'upgrade' || cmd.type === 'chat') {
             sendCheckpoint(true);
           }
@@ -582,7 +593,7 @@ export const App: React.FC = () => {
               if (msg.worldRules) hw.worldRules = msg.worldRules;
               if (socialRef.current) syncHostAccounts(socialRef.current, onlinePeersRef.current);
               applySnapshot(hw.getSnapshot(account.id));
-              mesh.broadcastSnapshot((peerId) => hw.getSnapshot(peerId));
+              broadcastSnapshots(hw, mesh);
             }
           } else if (msg.type === 'world' && msg.snapshot) {
             if (p2pModeRef.current === 'relay' || (!mesh.isHost() && !mesh.hasDirectToHost())) {
@@ -595,7 +606,7 @@ export const App: React.FC = () => {
             if (hw && mesh.isHost()) {
               hw.handleCommand(msg.fromId, msg.cmd);
               applySnapshot(hw.getSnapshot(account.id));
-              mesh.broadcastSnapshot((peerId) => hw.getSnapshot(peerId));
+              broadcastSnapshots(hw, mesh);
               sendCheckpoint(false);
             }
           } else if (msg.type === 'error' && msg.error) {
@@ -638,7 +649,7 @@ export const App: React.FC = () => {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [account, applySnapshot, handleSocialDiff, pushNotice, refreshMe, sendCheckpoint]);
+  }, [account, applySnapshot, broadcastSnapshots, handleSocialDiff, pushNotice, refreshMe, sendCheckpoint]);
 
   // Keyboard shortcuts
   useEffect(() => {
