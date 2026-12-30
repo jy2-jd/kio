@@ -528,7 +528,16 @@ export class KiometWorld {
 
   public setPlayerOnline(playerId: number, online: boolean): void {
     const p = this.players.get(playerId);
-    if (p) p.online = online;
+    if (!p) return;
+
+    p.online = online;
+
+    // Give a first-time account its starting territory when it connects.
+    // hadFirstTerritory prevents defeated/exiled nations from being respawned
+    // merely by reconnecting.
+    if (online && !p.hadFirstTerritory && !p.alive && p.towers.size === 0) {
+      this.spawnPlayer(playerId, p.alias);
+    }
   }
 
   public createHumanPlayer(): number {
