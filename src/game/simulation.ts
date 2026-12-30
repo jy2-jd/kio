@@ -276,9 +276,11 @@ function resolveCombat(
     }
   }
 
-  // Standard unit-vs-unit combat loop
-  let attackerHp = 0;
-  let defenderHp = 0;
+  // Standard unit-vs-unit combat loop.
+  // Both active units exchange their attacks and are removed in the same round.
+  // A stronger unit's excess damage spills over to additional enemy units, but
+  // it must still take the opponent's counterattack. This prevents high-damage
+  // attackers from capturing defended towers without suffering casualties.
   let curAtt: UnitType | null = null;
   let curDef: UnitType | null = null;
   let safety = 1000;
@@ -289,7 +291,6 @@ function resolveCombat(
       if (curAtt) {
         attackerUnits[curAtt] = (attackerUnits[curAtt] ?? 0) - 1;
         if (attackerUnits[curAtt]! <= 0) delete attackerUnits[curAtt];
-        attackerHp = 1;
       }
     }
     if (!curDef) {
@@ -297,11 +298,10 @@ function resolveCombat(
       if (curDef) {
         defenderUnits[curDef] = (defenderUnits[curDef] ?? 0) - 1;
         if (defenderUnits[curDef]! <= 0) delete defenderUnits[curDef];
-        defenderHp = 1;
       }
     }
     if (!curAtt || !curDef) {
-      // Put surviving active unit back
+      // No opponent remains for this unit; return it to its surviving army.
       if (curAtt) attackerUnits[curAtt] = (attackerUnits[curAtt] ?? 0) + 1;
       if (curDef) defenderUnits[curDef] = (defenderUnits[curDef] ?? 0) + 1;
       break;
@@ -314,49 +314,37 @@ function resolveCombat(
 
     const aDmg = unitDamage(curAtt, attField, defField);
     const dDmg = unitDamage(curDef, defField, attField);
+    const attackerKiller = curDef;
+    const defenderKiller = curAtt;
 
-    // Exchange blows: damage spills over in favor of stronger unit
+    // Both units receive the opponent's attack in this exchange.
+    if (curAtt === 'Ruler') outcome.attackerLostRuler = attackerKiller;
+    if (curDef === 'Ruler') outcome.defenderLostRuler = defenderKiller;
+    curAtt = null;
+    curDef = null;
+
+    // Damage beyond the opposing unit's first hit spills over to extra units.
     if (aDmg > dDmg) {
-      const killedDef = curDef;
-      if (killedDef === 'Ruler') outcome.defenderLostRuler = curAtt;
-      curDef = null;
-      defenderHp = 0;
-      // Attacker carries remaining hits to next defenders (like Kiomet's Tank 3 / Bomber 5)
       let extra = aDmg - dDmg;
       while (extra > 0) {
         const nextDef = pickHighestPriorityUnit(defenderUnits);
         if (!nextDef) break;
         defenderUnits[nextDef] = (defenderUnits[nextDef] ?? 0) - 1;
         if (defenderUnits[nextDef]! <= 0) delete defenderUnits[nextDef];
-        if (nextDef === 'Ruler') outcome.defenderLostRuler = curAtt;
+        if (nextDef === 'Ruler') outcome.defenderLostRuler = defenderKiller;
         extra -= 1;
       }
     } else if (dDmg > aDmg) {
-      const killedAtt = curAtt;
-      if (killedAtt === 'Ruler') outcome.attackerLostRuler = curDef;
-      curAtt = null;
-      attackerHp = 0;
       let extra = dDmg - aDmg;
       while (extra > 0) {
         const nextAtt = pickHighestPriorityUnit(attackerUnits);
         if (!nextAtt) break;
         attackerUnits[nextAtt] = (attackerUnits[nextAtt] ?? 0) - 1;
         if (attackerUnits[nextAtt]! <= 0) delete attackerUnits[nextAtt];
-        if (nextAtt === 'Ruler') outcome.attackerLostRuler = curDef;
+        if (nextAtt === 'Ruler') outcome.attackerLostRuler = attackerKiller;
         extra -= 1;
       }
-    } else {
-      if (curDef === 'Ruler') outcome.defenderLostRuler = curAtt;
-      if (curAtt === 'Ruler') outcome.attackerLostRuler = curDef;
-      curAtt = null;
-      curDef = null;
-      attackerHp = 0;
-      defenderHp = 0;
     }
-
-    // Use hp vars to avoid lint warning
-    void attackerHp;
-    void defenderHp;
   }
 
   const attLeft = totalUnits(attackerUnits);
