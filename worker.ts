@@ -6,7 +6,7 @@
 import { KiometWorld, SerializedWorld } from './src/game/simulation';
 import { SerializedSocialStore, SocialStore } from './src/game/socialStore';
 import { AccountStatus, RtcSignalPayload, SocialAction } from './src/game/socialTypes';
-import { ClientCommand } from './src/game/types';
+import { ClientCommand, TICK_MS } from './src/game/types';
 
 export interface Env {
   KIOMET_DO: DurableObjectNamespace;
@@ -52,6 +52,7 @@ export class KiometDurableObject {
   private readonly world = new KiometWorld();
   private loaded = false;
   private lastSaveAt = 0;
+  private lastTickAt = 0;
 
   constructor(ctx: DurableObjectState) {
     this.ctx = ctx;
@@ -222,11 +223,6 @@ export class KiometDurableObject {
         })
       );
       this.broadcastSocial();
-      // The Durable Object is the single authoritative simulation host.
-      // Keep the world ticking while at least one player is connected.
-      if (this.getOnlinePeerIds().length === 1) {
-        await this.ctx.storage.setAlarm(Date.now() + 100);
-      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -278,6 +274,17 @@ export class KiometDurableObject {
       return;
     }
 
+    if (msg.type === 'tick') {
+      const now = Date.now();
+      if (now - this.lastTickAt >= TICK_MS && this.getOnlinePeerIds().length > 0) {
+        this.lastTickAt = now;
+        this.world.step();
+        this.broadcastWorld();
+        this.persist(false);
+      }
+      return;
+    }
+
     if (msg.type === 'cmd' && msg.cmd) {
       // All clients submit commands to this Durable Object. Do not forward
       // commands to the first browser: the current client no longer runs a
@@ -297,15 +304,6 @@ export class KiometDurableObject {
     }
   }
 
-  // Durable Object alarm replaces a browser-host tick loop. This keeps
-  // movement paths, combat and production advancing for every connected player.
-  async alarm(): Promise<void> {
-    if (this.getOnlinePeerIds().length === 0) return;
-    this.world.step();
-    this.broadcastWorld();
-    this.persist(false);
-    await this.ctx.storage.setAlarm(Date.now() + 100);
-  }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     await this.ensureLoaded();
