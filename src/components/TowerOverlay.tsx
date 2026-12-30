@@ -8,6 +8,7 @@ import {
   TowerType,
   UNIT_LABELS,
   hasPrerequisites,
+  upgradeShieldUnitsRequired,
   towerUpgrades,
 } from '../game/types';
 import { getTeamColor } from '../game/renderer';
@@ -136,8 +137,9 @@ export const TowerOverlay: React.FC<{
             <div className="upgrade-list">
               {upgrades.map((u) => {
                 const spec = TOWER_SPECS[u];
+                const shieldUnitsRequired = upgradeShieldUnitsRequired(spec.upgradeCostShield);
                 const prereqOk = hasPrerequisites(u, snapshot.towerCounts);
-                const shieldOk = shields >= spec.upgradeCostShield;
+                const shieldOk = shields >= shieldUnitsRequired;
                 const canUpgrade = prereqOk && shieldOk && tower.empTicks === 0;
                 const missingPrereqs = (Object.entries(spec.prerequisites) as [TowerType, number][])
                   .filter(([pt, req]) => (snapshot.towerCounts[pt] ?? 0) < req);
@@ -154,9 +156,12 @@ export const TowerOverlay: React.FC<{
                         <TowerIcon type={u} size={17} color="Blue" />
                         <span>{TOWER_LABELS[u]}</span>
                       </span>
-                      <span className={`upgrade-cost ${shieldOk ? 'ok' : 'short'}`}>
+                      <span
+                        className={`upgrade-cost ${shieldOk ? 'ok' : 'short'}`}
+                        title={`필요 방패 ${shieldUnitsRequired}개 (방패 1개 = 업그레이드 자원 5점)`}
+                      >
                         <UnitIcon unit="Shield" size={12} color="Blue" />
-                        {spec.upgradeCostShield}
+                        {spec.upgradeCostShield}점 · 방패 {shieldUnitsRequired}개
                       </span>
                     </button>
                     {missingPrereqs.length > 0 && (
